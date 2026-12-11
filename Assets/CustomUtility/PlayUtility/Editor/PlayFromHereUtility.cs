@@ -2,97 +2,116 @@ using UnityEditor;
 using UnityEditor.Overlays;
 using UnityEditor.Toolbars;
 using UnityEngine;
-using Object = UnityEngine.Object;
+using UnityEngine.UIElements;
 
 namespace CustomUtility.PlayUtility.Editor
 {
-    /// <summary>
-    ///     Adds a "Play from Here" button to the Scene View toolbar, allowing the user to
-    ///     start play mode from the current camera position in the editor.
-    /// </summary>
-    [Overlay(typeof(SceneView), "Play from Here", true)]
+    [Overlay(typeof(SceneView), OverlayId, true)]
     internal class PlayFromHereUtility : ToolbarOverlay
     {
-        internal PlayFromHereUtility() : base(CreatePlayButton.ID)
+        internal const string OverlayId = "Play from Here";
+
+        internal PlayFromHereUtility() : base(CreatePlayButton.ID, OptionsButton.ID)
         {
         }
 
         protected override Layout supportedLayouts => Layout.VerticalToolbar;
 
-        /// <summary>
-        ///     Creates the play button in the toolbar overlay.
-        /// </summary>
         [EditorToolbarElement(ID, typeof(SceneView))]
         private class CreatePlayButton : EditorToolbarButton
         {
-            // Constants to store the static data.
             public const string ID = "PlayFromHere/PlayButton";
-            private const string PlayerTag = "Player";
-            private const string PlayerObjectName = "PlayerCharacter";
-            private const string PlayIconPath = "CustomUtility_Play_Icon_Play";
+            private const string PlayIcon = "CustomUtility_Play_Icon_Play";
+            private const string RePlayIcon = "CustomUtility_Play_Icon_RePlay";
 
-            private const string Tooltip = "Play from the current editor camera position.\n" +
-                                           "To use this, rename player to <color=green>'PlayerCharacter'</color> or assign <color=green>'Player' Tag</color>.\n" +
-                                           "Another way is to add the <color=green>'PlayerCustomPlay'</color> component to the player object.";
-
-            /// <summary>
-            ///     Initializes the toolbar overlay button.
-            /// </summary>
             internal CreatePlayButton()
             {
-                tooltip = Tooltip;
-                icon = Resources.Load<Texture2D>(PlayIconPath);
                 clicked += OnClick;
+                RegisterCallback<AttachToPanelEvent>(_ =>
+                {
+                    EditorApplication.playModeStateChanged += OnPlayModeChanged;
+                    Refresh(EditorApplication.isPlaying);
+                });
+                RegisterCallback<DetachFromPanelEvent>(_ => EditorApplication.playModeStateChanged -= OnPlayModeChanged);
+                Refresh(EditorApplication.isPlaying);
             }
 
-            /// <summary>
-            ///     Event handler for when the overlay button is clicked.
-            /// </summary>
+            private void OnPlayModeChanged(PlayModeStateChange state)
+            {
+                if (state == PlayModeStateChange.EnteredPlayMode) Refresh(true);
+                else if (state == PlayModeStateChange.EnteredEditMode) Refresh(false);
+            }
+
+            private void Refresh(bool playing)
+            {
+                tooltip = playing ? "Move the player here" : "Play from the current Scene view";
+                icon = Resources.Load<Texture2D>(playing ? RePlayIcon : PlayIcon);
+            }
+
             private static void OnClick()
             {
-                if (!EditorApplication.isPlaying)
+                var sceneView = SceneView.lastActiveSceneView;
+                if (sceneView == null || sceneView.camera == null)
                 {
-                    EditorApplication.isPlaying = true;
+                    Debug.LogWarning("Play from Here needs an open Scene view.");
                     return;
                 }
 
-                var playerObj = FindPlayerObject();
-                if (playerObj == null)
-                {
-                    Debug.LogWarning(
-                        $"Player object not found. Ensure it is named '{PlayerObjectName}', has the '{PlayerTag}' tag, or uses the 'PlayerCustomPlay' component.");
-                    return;
-                }
-
-                SetPlayerPosition(playerObj, SceneView.lastActiveSceneView.camera.transform.position);
+                var view = ViewPose.From(sceneView);
+                if (EditorApplication.isPlaying)
+                    PlayFromHerePlacement.PlacePlayer(view);
+                else if (!EditorApplication.isPlayingOrWillChangePlaymode)
+                    PlayFromHerePlacement.PlayFrom(view);
             }
+        }
 
-            /// <summary>
-            ///     Attempts to find the player object in the scene by component, tag, or name.
-            /// </summary>
-            /// <returns>The player GameObject if found, otherwise null.</returns>
-            private static GameObject FindPlayerObject()
+        [EditorToolbarElement(ID, typeof(SceneView))]
+        private class OptionsButton : EditorToolbarDropdown
+        {
+            public const string ID = "PlayFromHere/Options";
+
+            internal OptionsButton()
             {
-                // Try to find the player by PlayerCustomPlay component first, then tag, and finally by name.
-                var playerComponent = Object.FindObjectOfType<PlayerCustomPlay>();
-                return playerComponent?.gameObject
-                       ?? GameObject.FindWithTag(PlayerTag)
-                       ?? GameObject.Find(PlayerObjectName);
+                tooltip = "Play from Here options";
+                clicked += () => PlayFromHereMenu.Build().DropDown(worldBound);
             }
+        }
+    }
 
-            /// <summary>
-            ///     Sets the player object position, utilizing PlayerCustomPlay if available.
-            /// </summary>
-            /// <param name="playerObj">The player GameObject.</param>
-            /// <param name="position">The new position to set.</param>
-            private static void SetPlayerPosition(GameObject playerObj, Vector3 position)
-            {
-                var playerComponent = playerObj.GetComponent<PlayerCustomPlay>();
-                if (playerComponent != null)
-                    playerComponent.SetPosition(position);
-                else
-                    playerObj.transform.position = position;
-            }
+    internal static class PlayFromHereMenu
+    {
+        internal static GenericMenu Build()
+        {
+            var menu = new GenericMenu();
+
+            var player = PlayFromHerePlacement.FindPlayer(out var how);
+            var status = player != null
+                ? $"Player: {player.name} ({how})"
+                : PlayFromHereSettings.PickApplies && PlayFromHereSettings.PickIsPrefab
+                    ? $"Player: {PlayFromHereSettings.PickedName} (chosen prefab)"
+                    : "Player: not found";
+            menu.AddDisabledItem(new GUIContent(status));
+            menu.AddSeparator("");
+
+            menu.AddItem(new GUIContent("Player/Find Automatically"), !PlayFromHereSettings.HasPick, PlayFromHereSettings.ClearPick);
+            var selected = Selection.activeGameObject;
+            if (selected != null)
+                menu.AddItem(new GUIContent($"Player/Use Selected ({selected.name})"), false, () => PlayFromHereSettings.PickObject(selected));
+            else
+                menu.AddDisabledItem(new GUIContent("Player/Use Selected"));
+
+            AddView(menu, "View/Auto", PlayFromHereView.Auto);
+            AddView(menu, "View/3D", PlayFromHereView.Camera3D);
+            AddView(menu, "View/2D or Side View", PlayFromHereView.SideView);
+
+            menu.AddItem(new GUIContent("Land on Ground"), PlayFromHereSettings.LandOnGround,
+                () => PlayFromHereSettings.LandOnGround = !PlayFromHereSettings.LandOnGround);
+            return menu;
+        }
+
+        private static void AddView(GenericMenu menu, string label, PlayFromHereView view)
+        {
+            menu.AddItem(new GUIContent(label), PlayFromHereSettings.View == view, () => PlayFromHereSettings.View = view);
         }
     }
 }

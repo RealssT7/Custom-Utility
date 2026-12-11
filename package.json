@@ -1,12 +1,13 @@
 {
   "name": "com.realstt7.custom_utility",
   "version": "1.0.0",
-  "displayName": "CustomUtility",
-  "description": "CustomUtility is a Unity editor extension that provides various utility tools to enhance game developers' workflows. This toolset includes a \"Selection Utility\" and a \"Play from Here Utility\".",
+  "displayName": "Custom Utility",
+  "description": "Three Unity editor tools: Play from Here starts the game from the Scene view camera or a right-clicked spot, Selection Utility finds, renames and replaces objects by rules, and Custom Console runs commands in the game.",
   "unity": "2022.3",
-  "keywords": ["plugin"],
-  "author": 
-  {
+  "keywords": ["editor", "tools", "play mode", "selection", "console", "commands"],
+  "license": "MIT",
+  "documentationUrl": "https://github.com/RealssT7/Custom-Utility#readme",
+  "author": {
     "name": "RealssT7",
     "url": "https://github.com/RealssT7"
   }

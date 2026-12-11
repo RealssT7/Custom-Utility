@@ -4,11 +4,19 @@
 
 # Allow root-level files
 !package.json
+!package.json.meta
 !README.md
+!README.md.meta
+!LICENSE.md
+!LICENSE.md.meta
+!Assets.meta
+!Documentation~/
+!Documentation~/*.gif
 !.gitignore
 
 # Allow Assets folder and only CustomUtility inside it
 !Assets/
 !Assets/CustomUtility/
+!Assets/CustomUtility.meta
 !Assets/CustomUtility/**
 !Assets/CustomUtility/**/*.meta
